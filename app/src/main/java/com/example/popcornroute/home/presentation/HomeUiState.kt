@@ -1,6 +1,8 @@
 package com.example.popcornroute.home.presentation
 
-import com.example.popcornroute.home.domain.model.HomeContent
+import androidx.compose.runtime.Immutable
+import kotlinx.collections.immutable.PersistentSet
+import kotlinx.collections.immutable.persistentSetOf
 
 enum class HomeFilter(val id: String) {
     FOR_YOU("for_you"),
@@ -20,12 +22,15 @@ sealed interface HomeError {
     ) : HomeError
 }
 
+@Immutable
 data class HomeUiState(
-    val content: HomeContent? = null,
+    val feed: HomeFeedUiModel? = null,
     val selectedFilter: HomeFilter = HomeFilter.FOR_YOU,
     val isCheckingConnectivity: Boolean = true,
     val isLoading: Boolean = false,
     val isRefreshing: Boolean = false,
     val blockingError: HomeError? = null,
     val refreshError: HomeError? = null,
+    val watchlistMediaKeys: PersistentSet<String> = persistentSetOf(),
+    val watchlistError: String? = null,
 )

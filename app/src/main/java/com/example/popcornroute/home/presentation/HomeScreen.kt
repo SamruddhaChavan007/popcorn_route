@@ -1,19 +1,12 @@
 package com.example.popcornroute.home.presentation
 
 import android.content.res.Configuration
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -21,8 +14,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoAwesome
@@ -40,10 +31,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
@@ -54,17 +44,13 @@ import com.example.popcornroute.home.domain.model.HomeContent
 import com.example.popcornroute.home.domain.model.HomeMedia
 import com.example.popcornroute.home.domain.model.HomeMediaType
 import com.example.popcornroute.ui.components.FeaturedCarousel
-import com.example.popcornroute.ui.components.FeaturedCarouselItem
 import com.example.popcornroute.ui.components.HorizontalFilterChip
 import com.example.popcornroute.ui.components.HorizontalFilterChips
-import com.example.popcornroute.ui.components.MediaPosterItem
 import com.example.popcornroute.ui.components.MediaPosterRow
 import com.example.popcornroute.ui.components.PullToRefreshContainer
-import com.example.popcornroute.ui.components.TopTenMediaItem
 import com.example.popcornroute.ui.components.TopTenMediaRow
 import com.example.popcornroute.ui.theme.PopcornRouteTheme
 
-const val HOME_SHIMMER_TAG = "home_shimmer"
 const val HOME_ERROR_TAG = "home_error"
 const val HOME_CONTENT_TAG = "home_content"
 
@@ -72,21 +58,25 @@ const val HOME_CONTENT_TAG = "home_content"
 fun HomeRoute(
     modifier: Modifier = Modifier,
     onMediaClick: (HomeMedia) -> Unit = {},
-    onWatchlistClick: (HomeMedia) -> Unit = {},
-    isInWatchlist: (HomeMedia) -> Boolean = { false },
     viewModel: HomeViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val onRefresh = remember(viewModel) { viewModel::onRefresh }
+    val onRetry = remember(viewModel) { viewModel::onRetry }
+    val onFilterSelected = remember(viewModel) { viewModel::onFilterSelected }
+    val onDismissRefreshError = remember(viewModel) { viewModel::dismissRefreshError }
+    val onWatchlistClick = remember(viewModel) { viewModel::onWatchlistClick }
+    val onDismissWatchlistError = remember(viewModel) { viewModel::dismissWatchlistError }
 
     HomeScreen(
         state = state,
-        onRefresh = viewModel::onRefresh,
-        onRetry = viewModel::onRetry,
-        onFilterSelected = viewModel::onFilterSelected,
-        onDismissRefreshError = viewModel::dismissRefreshError,
+        onRefresh = onRefresh,
+        onRetry = onRetry,
+        onFilterSelected = onFilterSelected,
+        onDismissRefreshError = onDismissRefreshError,
+        onDismissWatchlistError = onDismissWatchlistError,
         onMediaClick = onMediaClick,
         onWatchlistClick = onWatchlistClick,
-        isInWatchlist = isInWatchlist,
         modifier = modifier,
     )
 }
@@ -98,10 +88,10 @@ fun HomeScreen(
     onRetry: () -> Unit,
     onFilterSelected: (HomeFilter) -> Unit,
     onDismissRefreshError: () -> Unit,
+    onDismissWatchlistError: () -> Unit = {},
     modifier: Modifier = Modifier,
     onMediaClick: (HomeMedia) -> Unit = {},
     onWatchlistClick: (HomeMedia) -> Unit = {},
-    isInWatchlist: (HomeMedia) -> Boolean = { false },
 ) {
     PullToRefreshContainer(
         isRefreshing = state.isRefreshing,
@@ -111,16 +101,18 @@ fun HomeScreen(
     ) {
         when {
             state.isLoading -> HomeShimmer()
-            state.content != null -> HomeFeed(
-                content = state.content,
+            state.feed != null -> HomeFeed(
+                feed = state.feed,
                 selectedFilter = state.selectedFilter,
                 refreshError = state.refreshError,
+                watchlistMediaKeys = state.watchlistMediaKeys,
+                watchlistError = state.watchlistError,
                 onRetry = onRetry,
                 onDismissRefreshError = onDismissRefreshError,
+                onDismissWatchlistError = onDismissWatchlistError,
                 onFilterSelected = onFilterSelected,
                 onMediaClick = onMediaClick,
                 onWatchlistClick = onWatchlistClick,
-                isInWatchlist = isInWatchlist,
             )
             state.blockingError != null -> HomeErrorContent(
                 error = state.blockingError,
@@ -133,22 +125,18 @@ fun HomeScreen(
 
 @Composable
 private fun HomeFeed(
-    content: HomeContent,
+    feed: HomeFeedUiModel,
     selectedFilter: HomeFilter,
     refreshError: HomeError?,
+    watchlistMediaKeys: Set<String>,
+    watchlistError: String?,
     onRetry: () -> Unit,
     onDismissRefreshError: () -> Unit,
+    onDismissWatchlistError: () -> Unit,
     onFilterSelected: (HomeFilter) -> Unit,
     onMediaClick: (HomeMedia) -> Unit,
     onWatchlistClick: (HomeMedia) -> Unit,
-    isInWatchlist: (HomeMedia) -> Boolean,
 ) {
-    val featured = content.featured.filterFor(selectedFilter)
-    val showMovies = selectedFilter != HomeFilter.TV_SHOWS
-    val showTv = selectedFilter != HomeFilter.MOVIES
-    val mediaByKey = (content.featured + content.topMovies + content.topShows +
-        content.nowPlaying + content.comingSoon).associateBy(HomeMedia::key)
-
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
@@ -156,19 +144,19 @@ private fun HomeFeed(
         contentPadding = PaddingValues(top = 20.dp, bottom = 32.dp),
         verticalArrangement = Arrangement.spacedBy(28.dp),
     ) {
-        if (featured.isNotEmpty()) {
-            item(key = "featured") {
+        if (feed.featured.isNotEmpty()) {
+            item(key = "featured", contentType = "featured") {
                 FeaturedCarousel(
-                    items = featured.map(HomeMedia::toFeaturedItem),
-                    onItemClick = { mediaByKey[it.id]?.let(onMediaClick) },
-                    onViewDetailsClick = { mediaByKey[it.id]?.let(onMediaClick) },
-                    onSaveClick = { mediaByKey[it.id]?.let(onWatchlistClick) },
-                    isSaved = { item -> mediaByKey[item.id]?.let(isInWatchlist) == true },
+                    items = feed.featured,
+                    onItemClick = { feed.mediaByKey[it.id]?.let(onMediaClick) },
+                    onViewDetailsClick = { feed.mediaByKey[it.id]?.let(onMediaClick) },
+                    onSaveClick = { feed.mediaByKey[it.id]?.let(onWatchlistClick) },
+                    isSaved = { item -> item.id in watchlistMediaKeys },
                 )
             }
         }
 
-        item(key = "filters") {
+        item(key = "filters", contentType = "filters") {
             HorizontalFilterChips(
                 chips = homeFilterChips,
                 selectedChipId = selectedFilter.id,
@@ -179,7 +167,7 @@ private fun HomeFeed(
         }
 
         refreshError?.let { error ->
-            item(key = "refresh_error") {
+            item(key = "refresh_error", contentType = "error") {
                 RefreshErrorBanner(
                     error = error,
                     onRetry = onRetry,
@@ -189,50 +177,60 @@ private fun HomeFeed(
             }
         }
 
-        if (showMovies && content.topMovies.isNotEmpty()) {
-            item(key = "top_movies") {
+        watchlistError?.let { message ->
+            item(key = "watchlist_error", contentType = "error") {
+                WatchlistErrorBanner(
+                    message = message,
+                    onDismiss = onDismissWatchlistError,
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                )
+            }
+        }
+
+        if (feed.showMovies && feed.topMovies.isNotEmpty()) {
+            item(key = "top_movies", contentType = "ranked_row") {
                 TopTenMediaRow(
                     title = "Top 10 Movies",
-                    items = content.topMovies.mapIndexed { index, media -> media.toTopTenItem(index + 1) },
-                    onItemClick = { mediaByKey[it.id]?.let(onMediaClick) },
-                    onWatchlistClick = { mediaByKey[it.id]?.let(onWatchlistClick) },
-                    isInWatchlist = { item -> mediaByKey[item.id]?.let(isInWatchlist) == true },
+                    items = feed.topMovies,
+                    onItemClick = { feed.mediaByKey[it.id]?.let(onMediaClick) },
+                    onWatchlistClick = { feed.mediaByKey[it.id]?.let(onWatchlistClick) },
+                    isInWatchlist = { item -> item.id in watchlistMediaKeys },
                 )
             }
         }
 
-        if (showTv && content.topShows.isNotEmpty()) {
-            item(key = "top_shows") {
+        if (feed.showTv && feed.topShows.isNotEmpty()) {
+            item(key = "top_shows", contentType = "ranked_row") {
                 TopTenMediaRow(
                     title = "Top 10 Shows",
-                    items = content.topShows.mapIndexed { index, media -> media.toTopTenItem(index + 1) },
-                    onItemClick = { mediaByKey[it.id]?.let(onMediaClick) },
-                    onWatchlistClick = { mediaByKey[it.id]?.let(onWatchlistClick) },
-                    isInWatchlist = { item -> mediaByKey[item.id]?.let(isInWatchlist) == true },
+                    items = feed.topShows,
+                    onItemClick = { feed.mediaByKey[it.id]?.let(onMediaClick) },
+                    onWatchlistClick = { feed.mediaByKey[it.id]?.let(onWatchlistClick) },
+                    isInWatchlist = { item -> item.id in watchlistMediaKeys },
                 )
             }
         }
 
-        if (showMovies && content.nowPlaying.isNotEmpty()) {
-            item(key = "now_playing") {
+        if (feed.showMovies && feed.nowPlaying.isNotEmpty()) {
+            item(key = "now_playing", contentType = "poster_row") {
                 MediaPosterRow(
                     title = "Now Playing",
-                    items = content.nowPlaying.map(HomeMedia::toPosterItem),
-                    onItemClick = { mediaByKey[it.id]?.let(onMediaClick) },
-                    onWatchlistClick = { mediaByKey[it.id]?.let(onWatchlistClick) },
-                    isInWatchlist = { item -> mediaByKey[item.id]?.let(isInWatchlist) == true },
+                    items = feed.nowPlaying,
+                    onItemClick = { feed.mediaByKey[it.id]?.let(onMediaClick) },
+                    onWatchlistClick = { feed.mediaByKey[it.id]?.let(onWatchlistClick) },
+                    isInWatchlist = { item -> item.id in watchlistMediaKeys },
                 )
             }
         }
 
-        if (showMovies && content.comingSoon.isNotEmpty()) {
-            item(key = "coming_soon") {
+        if (feed.showMovies && feed.comingSoon.isNotEmpty()) {
+            item(key = "coming_soon", contentType = "poster_row") {
                 MediaPosterRow(
                     title = "Coming Soon",
-                    items = content.comingSoon.map(HomeMedia::toPosterItem),
-                    onItemClick = { mediaByKey[it.id]?.let(onMediaClick) },
-                    onWatchlistClick = { mediaByKey[it.id]?.let(onWatchlistClick) },
-                    isInWatchlist = { item -> mediaByKey[item.id]?.let(isInWatchlist) == true },
+                    items = feed.comingSoon,
+                    onItemClick = { feed.mediaByKey[it.id]?.let(onMediaClick) },
+                    onWatchlistClick = { feed.mediaByKey[it.id]?.let(onWatchlistClick) },
+                    isInWatchlist = { item -> item.id in watchlistMediaKeys },
                 )
             }
         }
@@ -315,142 +313,37 @@ private fun RefreshErrorBanner(
 }
 
 @Composable
-private fun HomeShimmer() {
-    val transition = rememberInfiniteTransition(label = "home-shimmer")
-    val offset by transition.animateFloat(
-        initialValue = -700f,
-        targetValue = 1_700f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1_200),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "home-shimmer-offset",
-    )
-    val base = MaterialTheme.colorScheme.surfaceVariant
-    val highlight = MaterialTheme.colorScheme.surfaceContainerHighest
-    val brush = Brush.linearGradient(
-        colors = listOf(base, highlight, base),
-        start = Offset(offset - 500f, 0f),
-        end = Offset(offset, 500f),
-    )
-
-    LazyColumn(
-        modifier = Modifier
-            .fillMaxSize()
-            .testTag(HOME_SHIMMER_TAG),
-        contentPadding = PaddingValues(top = 20.dp, bottom = 32.dp),
-        verticalArrangement = Arrangement.spacedBy(28.dp),
-    ) {
-        item {
-            ShimmerBlock(
-                brush = brush,
-                modifier = Modifier
-                    .padding(horizontal = 18.dp)
-                    .fillMaxWidth()
-                    .aspectRatio(1.6f),
-                shape = RoundedCornerShape(22.dp),
-            )
-        }
-        item {
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                items(3) { index ->
-                    ShimmerBlock(
-                        brush = brush,
-                        modifier = Modifier
-                            .width(if (index == 0) 96.dp else 112.dp)
-                            .height(40.dp),
-                        shape = RoundedCornerShape(20.dp),
-                    )
-                }
-            }
-        }
-        items(4) {
-            ShimmerPosterRow(brush)
-        }
-    }
-}
-
-@Composable
-private fun ShimmerPosterRow(brush: Brush) {
-    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        ShimmerBlock(
-            brush = brush,
-            modifier = Modifier
-                .padding(horizontal = 16.dp)
-                .width(160.dp)
-                .height(24.dp),
-            shape = RoundedCornerShape(8.dp),
-        )
-        LazyRow(
-            contentPadding = PaddingValues(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            userScrollEnabled = false,
-        ) {
-            items(4) {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    ShimmerBlock(
-                        brush = brush,
-                        modifier = Modifier
-                            .width(132.dp)
-                            .height(210.dp),
-                        shape = RoundedCornerShape(14.dp),
-                    )
-                    ShimmerBlock(
-                        brush = brush,
-                        modifier = Modifier
-                            .width(112.dp)
-                            .height(16.dp),
-                        shape = RoundedCornerShape(6.dp),
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ShimmerBlock(
-    brush: Brush,
-    modifier: Modifier,
-    shape: RoundedCornerShape,
+private fun WatchlistErrorBanner(
+    message: String,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    Box(modifier = modifier.background(brush = brush, shape = shape))
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        color = MaterialTheme.colorScheme.errorContainer,
+        contentColor = MaterialTheme.colorScheme.onErrorContainer,
+        shape = RoundedCornerShape(16.dp),
+    ) {
+        Row(
+            modifier = Modifier.padding(start = 16.dp, top = 8.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = message,
+                modifier = Modifier.weight(1f),
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            IconButton(onClick = onDismiss) {
+                Icon(Icons.Outlined.Close, contentDescription = "Dismiss Watchlist error")
+            }
+        }
+    }
 }
 
 private val homeFilterChips = listOf(
     HorizontalFilterChip(HomeFilter.FOR_YOU.id, "For you", Icons.Outlined.AutoAwesome),
     HorizontalFilterChip(HomeFilter.MOVIES.id, "Movies", Icons.Outlined.Movie),
     HorizontalFilterChip(HomeFilter.TV_SHOWS.id, "TV shows", Icons.Outlined.Tv),
-)
-
-private fun List<HomeMedia>.filterFor(filter: HomeFilter): List<HomeMedia> = when (filter) {
-    HomeFilter.FOR_YOU -> this
-    HomeFilter.MOVIES -> filter { it.mediaType == HomeMediaType.MOVIE }
-    HomeFilter.TV_SHOWS -> filter { it.mediaType == HomeMediaType.TV }
-}
-
-private fun HomeMedia.toFeaturedItem() = FeaturedCarouselItem(
-    id = key,
-    title = title,
-    imageUrl = backdropUrl ?: posterUrl,
-    eyebrow = if (mediaType == HomeMediaType.MOVIE) "Featured movie" else "Featured show",
-    year = year,
-)
-
-private fun HomeMedia.toTopTenItem(rank: Int) = TopTenMediaItem(
-    id = key,
-    rank = rank,
-    title = title,
-    imageUrl = posterUrl,
-)
-
-private fun HomeMedia.toPosterItem() = MediaPosterItem(
-    id = key,
-    title = title,
-    imageUrl = posterUrl,
 )
 
 private val previewMedia = HomeMedia(
@@ -469,13 +362,13 @@ private fun HomeScreenPreview() {
     PopcornRouteTheme(dynamicColor = false) {
         HomeScreen(
             state = HomeUiState(
-                content = HomeContent(
+                feed = HomeFeedUiMapper.map(HomeContent(
                     featured = listOf(previewMedia),
                     topMovies = List(10) { previewMedia.copy(tmdbId = it + 1) },
                     topShows = emptyList(),
                     nowPlaying = listOf(previewMedia),
                     comingSoon = listOf(previewMedia),
-                ),
+                ))[HomeFilter.FOR_YOU],
                 isCheckingConnectivity = false,
             ),
             onRefresh = {},

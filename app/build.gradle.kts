@@ -128,6 +128,7 @@ dependencies {
     implementation(libs.androidx.room.runtime)
     implementation(libs.kotlinx.serialization.core)
     implementation(libs.kotlinx.coroutines.play.services)
+    implementation(libs.kotlinx.collections.immutable)
     implementation(libs.timber)
     ksp(libs.hilt.compiler)
     ksp(libs.androidx.room.compiler)

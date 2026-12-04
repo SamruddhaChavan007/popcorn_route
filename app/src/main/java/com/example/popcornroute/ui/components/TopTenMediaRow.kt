@@ -1,22 +1,31 @@
 package com.example.popcornroute.ui.components
 
 import android.content.res.Configuration
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.LazyListPrefetchStrategy
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -32,6 +41,7 @@ private val RankedPosterStart = RankedCardWidth - DefaultPosterWidth
  * transition without coupling this component to navigation.
  */
 @Composable
+@OptIn(ExperimentalFoundationApi::class)
 fun TopTenMediaRow(
     title: String,
     items: List<TopTenMediaItem>,
@@ -42,11 +52,14 @@ fun TopTenMediaRow(
     imageModifier: @Composable (TopTenMediaItem) -> Modifier = { Modifier },
 ) {
     if (items.isEmpty()) return
+    val prefetchStrategy = remember { LazyListPrefetchStrategy(nestedPrefetchItemCount = 3) }
+    val rowState = rememberLazyListState(prefetchStrategy = prefetchStrategy)
 
     Column(modifier = modifier.fillMaxWidth()) {
         MediaRowTitle(title = title)
 
         LazyRow(
+            state = rowState,
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(top = 14.dp),
@@ -56,6 +69,7 @@ fun TopTenMediaRow(
             items(
                 items = items,
                 key = TopTenMediaItem::id,
+                contentType = { "ranked_poster" },
             ) { item ->
                 TopTenMediaCard(
                     item = item,
@@ -91,6 +105,7 @@ private fun TopTenMediaCard(
         cardWidth = RankedCardWidth,
         posterWidth = DefaultPosterWidth,
         titleStartPadding = RankedPosterStart,
+        posterOnlyIndication = true,
         artworkOverlay = {
             RankedNumber(
                 rank = item.rank,
@@ -105,31 +120,52 @@ private fun RankedNumber(
     rank: Int,
     modifier: Modifier = Modifier,
 ) {
-    Box(modifier = modifier) {
-        Text(
-            text = rank.toString(),
-            modifier = Modifier.align(Alignment.BottomEnd),
-            color = MaterialTheme.colorScheme.surface,
-            fontSize = 112.sp,
-            fontWeight = FontWeight.Black,
-            lineHeight = 90.sp,
-            style = MaterialTheme.typography.displayLarge.copy(
-                drawStyle = Stroke(width = 8f),
-            ),
+    val text = rank.toString()
+    val textMeasurer = rememberTextMeasurer()
+    val outlineStyle = MaterialTheme.typography.displayLarge.copy(
+        color = MaterialTheme.colorScheme.surface,
+        fontSize = 112.sp,
+        fontWeight = FontWeight.Black,
+        lineHeight = 90.sp,
+        drawStyle = Stroke(width = 8f),
+    )
+    val fillStyle = outlineStyle.copy(
+        color = MaterialTheme.colorScheme.primary,
+        drawStyle = null,
+    )
+    val outlineLayout = remember(text, outlineStyle) {
+        textMeasurer.measure(
+            text = text,
+            style = outlineStyle,
             maxLines = 1,
+            skipCache = true,
         )
-        Text(
-            text = rank.toString(),
-            modifier = Modifier.align(Alignment.BottomEnd),
-            color = MaterialTheme.colorScheme.primary,
-            fontSize = 112.sp,
-            fontWeight = FontWeight.Black,
-            lineHeight = 90.sp,
+    }
+    val fillLayout = remember(text, fillStyle) {
+        textMeasurer.measure(
+            text = text,
+            style = fillStyle,
             maxLines = 1,
+            skipCache = true,
         )
+    }
+    val density = LocalDensity.current
+    val strokePadding = 8f
+    val width = with(density) {
+        (maxOf(outlineLayout.size.width, fillLayout.size.width) + strokePadding * 2).toDp()
+    }
+    val height = with(density) {
+        (maxOf(outlineLayout.size.height, fillLayout.size.height) + strokePadding * 2).toDp()
+    }
+
+    Canvas(modifier = modifier.size(width = width, height = height)) {
+        val topLeft = Offset(strokePadding, size.height - fillLayout.size.height - strokePadding)
+        drawText(textLayoutResult = outlineLayout, topLeft = topLeft)
+        drawText(textLayoutResult = fillLayout, topLeft = topLeft)
     }
 }
 
+@Immutable
 data class TopTenMediaItem(
     val id: String,
     val rank: Int,

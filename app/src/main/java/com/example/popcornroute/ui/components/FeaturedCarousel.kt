@@ -35,15 +35,18 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
@@ -54,6 +57,7 @@ import kotlinx.coroutines.delay
 import kotlin.time.Duration.Companion.milliseconds
 
 private const val DEFAULT_FEATURED_AUTO_SCROLL_INTERVAL_MILLIS = 5_000L
+internal const val FEATURED_PLACEHOLDER_TAG_PREFIX = "featured_placeholder"
 
 /**
  * Cinematic Home-screen carousel for featured movies and shows.
@@ -107,7 +111,6 @@ fun FeaturedCarousel(
     ) {
         HorizontalPager(
             state = pagerState,
-            contentPadding = PaddingValues(horizontal = 18.dp),
             pageSpacing = 12.dp,
             key = { page -> items[page].id },
         ) { page ->
@@ -143,12 +146,25 @@ private fun FeaturedCarouselCard(
     modifier: Modifier = Modifier,
 ) {
     val shape = RoundedCornerShape(22.dp)
+    var imageLoaded by remember(item.imageUrl) { mutableStateOf(false) }
+    val horizontalScrim = remember {
+        Brush.horizontalGradient(
+            0f to Color.Black.copy(alpha = 0.88f),
+            0.58f to Color.Black.copy(alpha = 0.42f),
+            1f to Color.Transparent,
+        )
+    }
+    val verticalScrim = remember {
+        Brush.verticalGradient(
+            0.25f to Color.Transparent,
+            1f to Color.Black.copy(alpha = 0.72f),
+        )
+    }
 
     Surface(
         modifier = modifier
             .fillMaxWidth()
             .aspectRatio(1.6f)
-            .clip(shape)
             .clickable(
                 onClick = onClick,
                 onClickLabel = "Open ${item.title}",
@@ -157,18 +173,24 @@ private fun FeaturedCarouselCard(
         tonalElevation = 3.dp,
     ) {
         Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(MaterialTheme.colorScheme.surfaceVariant),
+            modifier = Modifier.fillMaxSize(),
         ) {
-            Icon(
-                imageVector = Icons.Outlined.Movie,
-                contentDescription = null,
-                modifier = Modifier
-                    .align(Alignment.Center)
-                    .size(48.dp),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
-            )
+            if (!imageLoaded) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .testTag("$FEATURED_PLACEHOLDER_TAG_PREFIX:${item.id}")
+                        .background(MaterialTheme.colorScheme.surfaceVariant),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Movie,
+                        contentDescription = null,
+                        modifier = Modifier.size(48.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
+                    )
+                }
+            }
 
             item.imageUrl?.let { imageUrl ->
                 AsyncImage(
@@ -176,30 +198,21 @@ private fun FeaturedCarouselCard(
                     contentDescription = null,
                     modifier = Modifier.fillMaxSize(),
                     contentScale = ContentScale.Crop,
+                    onSuccess = { imageLoaded = true },
+                    onError = { imageLoaded = false },
                 )
             }
 
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(
-                        Brush.horizontalGradient(
-                            0f to Color.Black.copy(alpha = 0.88f),
-                            0.58f to Color.Black.copy(alpha = 0.42f),
-                            1f to Color.Transparent,
-                        )
-                    ),
+                    .background(horizontalScrim),
             )
 
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            0.25f to Color.Transparent,
-                            1f to Color.Black.copy(alpha = 0.72f),
-                        )
-                    ),
+                    .background(verticalScrim),
             )
 
             Column(
@@ -291,6 +304,7 @@ private fun FeaturedCarouselCard(
     }
 }
 
+@Immutable
 data class FeaturedCarouselItem(
     val id: String,
     val title: String,
@@ -300,12 +314,11 @@ data class FeaturedCarouselItem(
     val genre: String? = null,
     val certification: String? = null,
 ) {
-    val metadata: String
-        get() = listOfNotNull(
-            year?.takeIf(String::isNotBlank),
-            genre?.takeIf(String::isNotBlank),
-            certification?.takeIf(String::isNotBlank),
-        ).joinToString(separator = " • ")
+    val metadata: String = listOfNotNull(
+        year?.takeIf(String::isNotBlank),
+        genre?.takeIf(String::isNotBlank),
+        certification?.takeIf(String::isNotBlank),
+    ).joinToString(separator = " • ")
 }
 
 @Preview(
